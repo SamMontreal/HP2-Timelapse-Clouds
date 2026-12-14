@@ -1,14 +1,14 @@
 # HP2 Timelapse Clouds
 
-[Download both mods with automatic updates](https://github.com/SamMontreal/HP2-Timelapse-Clouds/archive/refs/heads/auto-update.zip). Extract the bundle and open `HP2-UpdateAndPlay.exe`. Select your HP2 0.14 directory on first use and use the launcher there for future races.
+> [Current release](README.md) · 1.4.20 is a standalone weather source release. The online updater manages ShiftLight only. The following notes describe the older 0.14 mod. Its installation and build steps do not apply to 0.17.
 
-Regional volumetric clouds for ZloiKILLER's Windows port of the PS2 edition of Need for Speed: Hot Pursuit 2. The default mode plays 20 seconds of cloud motion in five seconds. Clear daytime tracks feature cumulus with shaded bases and bright sun-facing edges. On the Mediterranean sunset tracks, distinct cumulus banks catch peach light above a shaded base. Ten regional profiles control cloud distribution and lighting. The sun and its halo dim as dense clouds cross them.
+Regional volumetric clouds for ZloiKILLER's Windows port of the PS2 edition of Need for Speed: Hot Pursuit 2. Clouds run at normal speed by default. Forest overcast (14–16) uses a low blue-grey cloud deck. Rain adds tyre spray from grounded wheels and HP2 puddle materials reflecting a dedicated road-plane view of the trees, cars and sky using MW’s wetroad projection. Set HP2_FOREST_RAIN=0 before launch to disable the rain. Clear daytime tracks feature cumulus with shaded bases and bright sun-facing edges. On the Mediterranean sunset tracks, distinct cumulus banks catch peach light above a shaded base. Ten regional profiles control cloud distribution and lighting. The sun and its halo dim as dense clouds cross them.
 
 ## Install and play
 
 1. Install version 0.14 of the [Windows port](https://github.com/ZloiKILLER/nfshp2-port-win) using your own supported game disc. The mod requires 64-bit Windows and a Vulkan-capable graphics card.
 2. Close the game. Extract this ZIP into the folder containing speed.exe and the data directory. After extraction, Play-Volumetric-Clouds.cmd should be next to speed.exe.
-3. Run Play-Volumetric-Clouds.cmd for 4× clouds. In the Timelapse-Clouds folder, Play-Clouds-1x.cmd launches normal-speed clouds, and Play-Original-Sky.cmd launches the original sky with the mod profile. Restart the game to switch modes.
+3. Run Play-Volumetric-Clouds.cmd for normal-speed clouds. In the Timelapse-Clouds folder, Play-Clouds-1x.cmd launches normal-speed clouds, and Play-Original-Sky.cmd launches the original sky with the mod profile. Restart the game to switch modes.
 
 ## Settings and saves
 
@@ -49,7 +49,7 @@ Thirty track texture archives resolve to ten sky profiles. The original panorama
 
 | Environment | First sky | Second sky |
 | --- | --- | --- |
-| Parkland | 11–13 · 1.3.0 daytime cumulus | 14–16 · 1.3.0 regional cloud cover |
+| Parkland | 11–13 · 1.3.0 daytime cumulus | 14–16 · low overcast, rain and wet roads |
 | Desert | 21–23 · 1.3.0 first desert sky | 24–26 · 1.3.0 second desert sky |
 | Mediterranean | 31–33 · maritime cumulus against blue sky | 34–36 · rolling cumulus banks, orange sunlit faces and gold edges |
 | Alpine | 41–43 · thin autumn clouds with distinct, evolving sunlit edges | 44–46 · a purple-grey mid-level bank and warm, illuminated edges |

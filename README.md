@@ -1,13 +1,19 @@
 # HP2 Timelapse Clouds
 
-[下载自动更新包（体积云 + 换挡仪表）/ Download both mods with automatic updates](https://github.com/SamMontreal/HP2-Timelapse-Clouds/archive/refs/heads/auto-update.zip)
+[独立天气模块 1.4.20 / Weather source](weather/README.md) · [换挡仪表 1.8.8 / ShiftLight](https://github.com/SamMontreal/HP2-ShiftLight) · [下载仪表更新器 / HUD updater](https://github.com/SamMontreal/HP2-Timelapse-Clouds/archive/refs/heads/auto-update.zip)
 
-完整解压后双击 `HP2-UpdateAndPlay.exe`，首次选择 HP2 0.14 游戏目录。以后从游戏目录运行这个程序会检查两个模组并启动游戏。包内附带离线安装文件。
+## 中文
 
-Version 1.4.9 fixes the triangular shading on distant mountains when a cloud darkens the scene. The painted ridgeline follows the passing cloud cover with a continuous change in brightness. Nearby roads still receive slope-dependent sunlight and moving cloud shadows over the original texture and baked lighting. Sky shafts use HP2_CLOUD_SHAFTS and surface lighting uses HP2_CLOUD_GROUND independently. Timelapse Clouds 1.4.11 starts the installed HP2 ShiftLight companion when the game opens. With ShiftLight 1.6.2, the main gauge shows its status in the menus and live readings while driving. Both panels pass clicks through to the game.
+1.4.20 公开的是可独立编译的体积云着色器、车身雨雾模拟和雨声混音器。车速越高，薄雾越贴着车顶和两侧向后延伸。停车时可听见轻微的雨水流淌，车辆移动后保留密集的拍打声。详见[天气模块](weather/README.md)及[雨声说明与素材署名](weather/audio/README.md)。
 
-1.4.9 修复了云层遮日时远山出现三角形明暗接缝的问题。远山随云层平滑变暗、变亮，近处沥青和铺石路继续按坡面朝向受光，保留原版贴图、烘焙阴影和移动云影。HP2_CLOUD_SHAFTS 控制天空光束，HP2_CLOUD_GROUND 独立控制地面动态照明。体积云 1.4.11 启动时会一并打开已安装的 HP2 驾驶仪表。搭配仪表 1.6.2，主表在菜单里显示等待状态，开始驾驶后显示实时读数，主副表均允许点击穿透。
+这些模块需要兼容的渲染和音频接口。仓库不提供修改后的 0.17 游戏程序或游戏数据。下载源码直接覆盖游戏目录不会启用云雨效果。
 
-[简体中文安装与构建说明](README.zh-CN.md) · [English installation and build guide](README.en.md)
+**更新器 1.0.1 只安装和更新换挡仪表，保留已有的体积云和存档。** 旧版用户首次请从新解压的文件夹运行 HP2-UpdateAndPlay.exe，选择已有 speed.exe 和 data 的游戏目录。之后可运行游戏目录中的同名程序。若已安装体积云，仍可从原入口启动。
 
-[Download the Windows package / 下载 Windows 安装包](https://raw.githubusercontent.com/SamMontreal/HP2-Timelapse-Clouds/windows-v1.4.11/HP2-Timelapse-Clouds-v1.4.11-HP2-0.14-Windows-x64.zip)
+## English
+
+The 1.4.20 source release contains standalone Vulkan cloud shaders, vehicle mist simulation and a speed-sensitive rain mixer. It needs a compatible renderer and audio host. No modified 0.17 runtime or game data is distributed here.
+
+The [public updater](updater/README.md) installs ShiftLight only and leaves existing cloud installations intact. When upgrading from 1.0.0, first run HP2-UpdateAndPlay.exe from the newly extracted bundle. Choose the directory containing your existing speed.exe and data folder.
+
+[中文历史版本说明](README.zh-CN.md) · [Earlier cloud releases](README.en.md)

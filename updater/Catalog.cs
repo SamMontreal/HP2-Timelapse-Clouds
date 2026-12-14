@@ -31,7 +31,7 @@ namespace HP2ModUpdates
         public string Archive(string version)
         {
             if (Catalog.Number(version)==null) throw new InvalidDataException("版本号无效");
-            return Repo+"-v"+version+(Key=="clouds"?"-HP2-0.14":"")+"-Windows-x64.zip";
+            return Repo+"-v"+version+(Key=="clouds"?"-HP2-0.17":"")+"-Windows-x64.zip";
         }
         public Version Installed(string root)
         {
@@ -43,7 +43,7 @@ namespace HP2ModUpdates
                     return a.Name=="HP2-ShiftLight" ? Catalog.Number(a.Version.ToString(3)) : null;
                 }
                 var info=Catalog.Json<CloudBuild>(File.ReadAllText(file));
-                return info!=null && info.port_version=="0.14" ? Catalog.Number(info.version) : null;
+                return info==null ? null : Catalog.Number(info.version);
             } catch (Exception e) {
                 if (!(e is IOException || e is BadImageFormatException || e is ArgumentException || e is InvalidOperationException)) throw;
                 return null;
@@ -54,7 +54,10 @@ namespace HP2ModUpdates
             if (!FilesExist(root) || Installed(root)==null) return false;
             if (Key=="hud") return true;
             var info=Catalog.Json<CloudBuild>(File.ReadAllText(Catalog.PathIn(root,"Timelapse-Clouds/build-info.json")));
-            return Catalog.IsHash(info.cloud_exe_sha256) && Catalog.Digest(Catalog.PathIn(root,"Timelapse-Clouds/speed-clouds.exe"))==info.cloud_exe_sha256.ToLowerInvariant();
+            if (info.port_version!="0.17" || !Catalog.IsHash(info.cloud_exe_sha256)) return false;
+            string hash=info.cloud_exe_sha256.ToLowerInvariant();
+            return Catalog.Digest(Catalog.PathIn(root,"Timelapse-Clouds/speed-clouds.exe"))==hash &&
+                Catalog.Digest(Catalog.PathIn(root,"MW-Clouds/speed.exe"))==hash;
         }
         private bool FilesExist(string root) { return Required.All(n=>File.Exists(Catalog.PathIn(root,n))); }
     }
@@ -69,16 +72,23 @@ namespace HP2ModUpdates
     internal static class Catalog
     {
         internal const string State="HP2-ModUpdates", Entry="HP2-UpdateAndPlay.exe";
+        // Retain the previous file allowlist for recovery of interrupted 1.0.0
+        // transactions. Only packages explicitly pinned in this build are active.
         internal static readonly Mod[] Mods=BuildMods();
+        internal static readonly Mod[] Active=Mods.Where(m=>m.Seed!=null).ToArray();
+        internal static readonly bool LocalOnly=Active.Any(m=>m.Seed.Commit=="local");
         private static Mod[] BuildMods()
         {
             Dictionary<string,Release> seeds;
             using (var stream=Assembly.GetExecutingAssembly().GetManifestResourceStream("HP2.bundled.json"))
             using (var reader=new StreamReader(stream)) seeds=Json<Dictionary<string,Release>>(reader.ReadToEnd());
+            Release clouds;
+            seeds.TryGetValue("clouds",out clouds);
             return new[]{
                 new Mod("hud","换挡仪表","HP2-ShiftLight",seeds["hud"],new[]{"HP2-ShiftLight.exe","Play-HP2-ShiftLight.cmd"},"HP2-ShiftLight-Readme.txt"),
-                new Mod("clouds","体积云","HP2-Timelapse-Clouds",seeds["clouds"],new[]{"Timelapse-Clouds/speed-clouds.exe","Timelapse-Clouds/build-info.json",
-                    "Play-Volumetric-Clouds.cmd","Timelapse-Clouds/Play-Clouds.cmd"},"Timelapse-Clouds/Play-Clouds-1x.cmd","Timelapse-Clouds/Play-Original-Sky.cmd",
+                new Mod("clouds","体积云","HP2-Timelapse-Clouds",clouds,new[]{"Timelapse-Clouds/speed-clouds.exe","Timelapse-Clouds/build-info.json",
+                    "Play-Volumetric-Clouds.cmd","Timelapse-Clouds/Play-Clouds.cmd","Play-MW-Clouds-HUD.cmd","MW-Clouds/speed.exe",
+                    "Timelapse-Clouds/Audio-Credits.txt"},"Timelapse-Clouds/Play-Clouds-1x.cmd","Timelapse-Clouds/Play-Original-Sky.cmd",
                     "Timelapse-Clouds/使用说明.txt","Timelapse-Clouds/README.md","Timelapse-Clouds/README.zh-CN.md","Timelapse-Clouds/README.en.md")
             };
         }

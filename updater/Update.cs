@@ -20,7 +20,9 @@ namespace HP2ModUpdates
             if (!File.Exists(file)) return null;
             try {
                 var r=Catalog.Json<Receipt>(File.ReadAllText(file));
-                if (r==null || r.Release==null || r.Release.Number==null || !Catalog.IsCommit(r.Release.Commit) || !Catalog.IsHash(r.Release.Hash) ||
+                if (r==null || r.Release==null || r.Release.Number==null ||
+                    !(Catalog.IsCommit(r.Release.Commit) || (r.Release.Commit=="local" && mod.Seed.Commit=="local" && r.Release.Hash==mod.Seed.Hash)) ||
+                    !Catalog.IsHash(r.Release.Hash) ||
                     r.Files==null || !mod.Required.All(r.Files.ContainsKey) || r.Files.Any(x=>!mod.Files.Contains(x.Key) || !Catalog.IsHash(x.Value))) return null;
                 return r;
             } catch(ArgumentException) {return null;} catch(InvalidOperationException) {return null;}
@@ -48,18 +50,18 @@ namespace HP2ModUpdates
         {
             idle();
             using(var tx=new Transaction(root)) {
-                var lookups=Catalog.Mods.Select(m=>Lookup(()=>channel.Latest(m,stop),m.Key)).ToArray();
+                var lookups=Catalog.Active.Select(m=>Lookup(()=>channel.Latest(m,stop),m.Key)).ToArray();
                 var self=Lookup(()=>channel.Launcher(stop),"launcher");
                 var oldCache=new List<string>();
-                for(int i=0;i<Catalog.Mods.Length;i++) {
+                for(int i=0;i<Catalog.Active.Length;i++) {
                     stop.ThrowIfCancellationRequested();
-                    Plan(Catalog.Mods[i],lookups[i].GetAwaiter().GetResult(),tx,oldCache);
+                    Plan(Catalog.Active[i],lookups[i].GetAwaiter().GetResult(),tx,oldCache);
                 }
                 PlanLauncher(tx,self.GetAwaiter().GetResult());
                 stop.ThrowIfCancellationRequested();
                 report("status","正在核对并应用更新");
                 tx.Commit(delegate {stop.ThrowIfCancellationRequested();idle();});
-                foreach(var m in Catalog.Mods) report(m.Key,ready[m.Key]);
+                foreach(var m in Catalog.Active) report(m.Key,ready[m.Key]);
                 foreach(string path in oldCache) {
                     try {File.Delete(path);} catch(IOException) {} catch(UnauthorizedAccessException) {}
                 }
@@ -85,6 +87,11 @@ namespace HP2ModUpdates
             foreach(var candidate in choices) {
                 stop.ThrowIfCancellationRequested();
                 if (!tried.Add(candidate.Version+":"+candidate.Hash) || (installed!=null && candidate.Number<installed)) continue;
+                // Keep healthy, manually installed HUD variants at the same version.
+                // A damaged managed install must still go through receipt-based repair.
+                if (mod.Key=="hud" && installed==candidate.Number && healthy && (receipt==null || receipt.Release.Number!=installed)) {
+                    Done(mod,candidate.Version,true,"使用本机版本");return;
+                }
                 if (verified && receipt.Release.Hash==candidate.Hash) {
                     Done(mod,candidate.Version,online==null || error!=null, "已是最新");return;
                 }

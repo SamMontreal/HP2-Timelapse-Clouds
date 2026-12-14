@@ -14,15 +14,15 @@ using System.Threading.Tasks;
 using System.Windows.Forms;
 
 [assembly: AssemblyTitle("HP2 Mod Updater")]
-[assembly: AssemblyVersion("1.0.0.0")]
-[assembly: AssemblyFileVersion("1.0.0.0")]
+[assembly: AssemblyVersion("1.0.1.0")]
+[assembly: AssemblyFileVersion("1.0.1.0")]
 
 namespace HP2ModUpdates
 {
     internal sealed class InUse : IOException {internal InUse():base("游戏或仪表正在运行。下次从此入口启动时会更新。") {}}
     internal sealed class Settings
     {
-        internal string Root,Bundle;internal bool Quiet,UpdateOnly,Offline;
+        internal string Root,Bundle;internal bool Quiet,UpdateOnly,Offline=Catalog.LocalOnly;
         internal Settings(string[] args)
         {
             for(int i=0;i<args.Length;i++) {
@@ -55,17 +55,17 @@ namespace HP2ModUpdates
         {
             picked=false;
             if (options.Root!=null) {
-                if (!LooksLikeGame(options.Root)) throw new IOException("请选择包含 speed.exe 和 data 文件夹的 HP2 0.14 游戏目录。");
+                if (!LooksLikeGame(options.Root)) throw new IOException("请选择包含 speed.exe 和 data 文件夹的 HP2 游戏目录。");
                 return options.Root;
             }
             var dir=new DirectoryInfo(AppDomain.CurrentDomain.BaseDirectory);
             for(int i=0;dir!=null && i<3;i++,dir=dir.Parent) if (LooksLikeGame(dir.FullName)) return dir.FullName;
             if (!options.Quiet) {
                 try {if (File.Exists(RememberFile)) {string p=File.ReadAllText(RememberFile);if (LooksLikeGame(p)) return p;}} catch(IOException) {} catch(UnauthorizedAccessException) {}
-                using(var dialog=new FolderBrowserDialog {Description="选择 HP2 0.14 游戏目录（内含 speed.exe 和 data 文件夹）",ShowNewFolderButton=false}) {
+                using(var dialog=new FolderBrowserDialog {Description="选择 HP2 游戏目录（内含 speed.exe 和 data 文件夹）",ShowNewFolderButton=false}) {
                     while(dialog.ShowDialog()==DialogResult.OK) {
                         if (LooksLikeGame(dialog.SelectedPath)) {picked=true;return dialog.SelectedPath;}
-                        MessageBox.Show("这个目录里找不到 HP2 0.14 游戏文件。","选择游戏目录",MessageBoxButtons.OK,MessageBoxIcon.Information);
+                        MessageBox.Show("这个目录里找不到 HP2 游戏文件。","选择游戏目录",MessageBoxButtons.OK,MessageBoxIcon.Information);
                     }
                     return null;
                 }
@@ -74,7 +74,8 @@ namespace HP2ModUpdates
         }
         internal static void CheckIdle(string root)
         {
-            foreach(string rel in new[]{"speed.exe","Timelapse-Clouds/speed-clouds.exe","HP2-ShiftLight.exe"}) {
+            foreach(string rel in new[]{"speed.exe","Timelapse-Clouds/speed-clouds.exe","HP2-ShiftLight.exe",
+                                        "MW-Clouds/speed.exe","MW-Clouds/HP2-ShiftLight.exe"}) {
                 string path=Path.GetFullPath(Path.Combine(root,rel));
                 foreach(var p in Process.GetProcessesByName(Path.GetFileNameWithoutExtension(rel))) using(p) {
                     string location;
@@ -96,7 +97,7 @@ namespace HP2ModUpdates
         {
             try {
                 if (File.Exists(Catalog.PathIn(root,Catalog.State+"/transaction/pending.json"))) return false;
-                foreach(var mod in Catalog.Mods) {
+                foreach(var mod in Catalog.Active) {
                     var receipt=Receipt.Read(mod,root);
                     if (receipt!=null && receipt.Release.Number==mod.Installed(root)) {
                         if (!receipt.Matches(root)) return false;
@@ -143,7 +144,7 @@ namespace HP2ModUpdates
                 options.Root=FindGame(options,out picked);
                 if (options.Root==null) return 3;
                 CheckIdle(options.Root);
-                if (!File.Exists(Catalog.PathIn(options.Root,Catalog.State+"/transaction/pending.json"))) {
+                if (!Catalog.LocalOnly && !File.Exists(Catalog.PathIn(options.Root,Catalog.State+"/transaction/pending.json"))) {
                     var cached=Updater.CachedLauncher(options.Root);
                     if (cached!=null && Catalog.Number(cached.Version)>Updater.ToolVersion(Executable)) {
                         using(var child=Process.Start(new ProcessStartInfo(Catalog.PathIn(options.Root,Transaction.WorkerName(cached.Version)),options.Forward()){UseShellExecute=false})) {
@@ -186,7 +187,8 @@ namespace HP2ModUpdates
             Text="HP2 模组更新";StartPosition=FormStartPosition.CenterScreen;FormBorderStyle=FormBorderStyle.FixedDialog;
             MaximizeBox=false;ClientSize=new Size(510,226);AutoScaleMode=AutoScaleMode.Dpi;
             Font=new Font("Microsoft YaHei UI",9);BackColor=Color.FromArgb(30,30,32);ForeColor=Color.White;
-            AddLabel(hud,"换挡仪表    正在检查",20,22,470,27);AddLabel(clouds,"体积云        正在检查",20,56,470,27);
+            AddLabel(hud,"换挡仪表    正在检查",20,22,470,27);
+            AddLabel(clouds,Catalog.LocalOnly?"体积云        正在核对离线包":"体积云        保留原有文件",20,56,470,27);
             progress.SetBounds(22,100,465,8);progress.Style=ProgressBarStyle.Marquee;Controls.Add(progress);
             AddLabel(status,options.Offline?"正在检查本地文件":"正在检查 GitHub 版本",20,124,470,40);
             button.Text="取消";button.SetBounds(395,176,92,33);button.FlatStyle=FlatStyle.Flat;Controls.Add(button);
@@ -207,7 +209,7 @@ namespace HP2ModUpdates
                 await Task.Run(()=>App.Execute(options,cancel.Token,(key,msg)=>output.Report(new KeyValuePair<string,string>(key,msg))));
                 Result=0;done=true;
                 if (!options.UpdateOnly) {Close();return;}
-                status.Text="两个模组均已就绪";
+                status.Text=Catalog.LocalOnly?"两个模组均已就绪":"换挡仪表已就绪";
             } catch(OperationCanceledException) {Result=3;done=true;Close();return;}
               catch(Exception e) {
                 Result=e is InUse?2:1;done=true;

@@ -1,4 +1,4 @@
-"""Build the Windows download and its four runtime assets plus bundled packages."""
+"""Build the Windows download with only the packages pinned in bundled.json."""
 import argparse
 import hashlib
 import json
@@ -35,12 +35,16 @@ version = subprocess.check_output(
     env=env, text=True).strip()
 packages = bundle / "Packages"
 packages.mkdir(parents=True, exist_ok=True)
+if "clouds" not in seeds and any(packages.glob("HP2-Timelapse-Clouds-*.zip")):
+    sys.exit("Move the previous cloud package out of dist/updater/bundle/Packages before publishing the HUD-only bundle.")
 files = ["HP2-UpdateAndPlay.exe", "launcher.json", "使用说明.txt", "仅更新.cmd"]
 shutil.copy2(exe, bundle / exe.name)
 for name in files[2:]:
     shutil.copy2(here / name, bundle / name)
 (bundle / "launcher.json").write_text(json.dumps({"Version": version, "Hash": digest(exe)}, indent=2) + "\n", encoding="ascii")
-for key, repo, suffix in (("hud", "HP2-ShiftLight", ""), ("clouds", "HP2-Timelapse-Clouds", "-HP2-0.14")):
+for key, repo, suffix in (("hud", "HP2-ShiftLight", ""), ("clouds", "HP2-Timelapse-Clouds", "-HP2-0.17")):
+    if key not in seeds:
+        continue
     release = seeds[key]
     name = f"{repo}-v{release['Version']}{suffix}-Windows-x64.zip"
     supplied = getattr(args, key)
@@ -50,7 +54,7 @@ for key, repo, suffix in (("hud", "HP2-ShiftLight", ""), ("clouds", "HP2-Timelap
         if digest(local) != release["Hash"]:
             sys.exit(f"Package digest mismatch: {local}")
         shutil.copy2(local, dest)
-    elif supplied:
+    elif supplied or release["Commit"] == "local":
         sys.exit(f"Package missing: {local}")
     else:
         url = f"https://raw.githubusercontent.com/SamMontreal/{repo}/{release['Commit']}/{name}"
