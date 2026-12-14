@@ -1,19 +1,29 @@
-# HP2 Timelapse Clouds
+# Vehicle weather 1.4.20 · 独立天气模块
 
-[独立天气模块 1.4.20 / Weather source](weather/README.md) · [换挡仪表 1.8.8 / ShiftLight](https://github.com/SamMontreal/HP2-ShiftLight) · [下载仪表更新器 / HUD updater](https://github.com/SamMontreal/HP2-Timelapse-Clouds/archive/refs/heads/auto-update.zip)
+本目录包含区域体积云着色器、车身雨雾模拟和车内雨声混音器。它们是供开发者集成的源代码。解压到普通 HP2 游戏目录不会自动启用雨天效果。此目录不含游戏程序、移植版代码、原作贴图或玩家数据。
 
-## 中文
+The C++17 modules run without the game. The GLSL programs target Vulkan 1.1. Rendering in a game requires a compatible host renderer. This source release includes no prebuilt game runtime.
 
-1.4.20 公开的是可独立编译的体积云着色器、车身雨雾模拟和雨声混音器。车速越高，薄雾越贴着车顶和两侧向后延伸。停车时可听见轻微的雨水流淌，车辆移动后保留密集的拍打声。详见[天气模块](weather/README.md)及[雨声说明与素材署名](weather/audio/README.md)。
+## Vehicle mist
 
-这些模块需要兼容的渲染和音频接口。仓库不提供修改后的 0.17 游戏程序或游戏数据。下载源码直接覆盖游戏目录不会启用云雨效果。
+Fill the exterior grid in `veil.hpp` once for each body model. Use a right-handed frame with X forward and Z up. Store the highest exposed glass or body point in each cell, then call `measure()`. The samples use metres. Clear the destination vector once per frame and call `append` for each visible vehicle. Pass a rigid column-major transform, world velocity in metres per second, elapsed seconds, squared camera distance, a primary-view flag and a stable vehicle seed. Supply a shelter query in world coordinates. See `verify.cpp` for an example.
 
-**更新器 1.0.1 只安装和更新换挡仪表，保留已有的体积云和存档。** 旧版用户首次请从新解压的文件夹运行 HP2-UpdateAndPlay.exe，选择已有 speed.exe 和 data 的游戏目录。之后可运行游戏目录中的同名程序。若已安装体积云，仍可从原入口启动。
+The veil travels according to distance. The blend rises from 5 to 54 m/s. It follows the shoulders and rear deck and separates at the trailing edge. The primary body uses at most 126 kernels. Each nearby vehicle uses up to 45. The small impact particles can use `outside()` to stay above the cached hull.
 
-## English
+After compositing the glass, replay visible pane geometry into reversed depth with colour writes disabled. Draw the rain using that depth. Keep lens distortion in a separate pass. Subtract the camera origin from each veil position, negate alpha for the second vertex attribute and draw six vertices per instance with premultiplied blending. Use the same viewport origin and dimensions as the single-sample depth texture.
 
-The 1.4.20 source release contains standalone Vulkan cloud shaders, vehicle mist simulation and a speed-sensitive rain mixer. It needs a compatible renderer and audio host. No modified 0.17 runtime or game data is distributed here.
+## Build checks
 
-The [public updater](updater/README.md) installs ShiftLight only and leaves existing cloud installations intact. When upgrading from 1.0.0, first run HP2-UpdateAndPlay.exe from the newly extracted bundle. Choose the directory containing your existing speed.exe and data folder.
+```sh
+c++ -std=c++17 -O2 verify.cpp -o verify
+./verify
+glslc --target-env=vulkan1.1 veil.vert -o veil.vert.spv
+glslc --target-env=vulkan1.1 veil.frag -o veil.frag.spv
+glslc --target-env=vulkan1.1 clouds/cloud_cache.frag -o cloud_cache.spv
+glslc --target-env=vulkan1.1 clouds/cloud_light.frag -o cloud_light.spv
+glslc --target-env=vulkan1.1 clouds/cloud_ground.frag -o cloud_ground.spv
+```
 
-[中文历史版本说明](README.zh-CN.md) · [Earlier cloud releases](README.en.md)
+The cloud shaders take host-supplied regional coverage, periodic noise, sun columns and scene inputs. They share the same cloud clock and panorama mapping. No retail textures are bundled.
+
+The [audio module](audio/README.md) renders a 17-second WAV demonstrating a parked car, acceleration, a tunnel and a second stop. It includes credits for the three CC0 recordings.

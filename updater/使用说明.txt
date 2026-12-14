@@ -1,9 +1,0 @@
-HP2 换挡仪表自动更新 1.0.1 · Windows x64
-
-完整解压下载包，从新解压的目录双击 HP2-UpdateAndPlay.exe。曾安装 1.0.0 的玩家也请先运行新包，旧版可能用旧文件覆盖本机的新版体积云。首次按提示选择含 speed.exe 和 data 文件夹的 HP2 游戏目录。
-
-本包仅安装和更新换挡仪表，保留已安装的体积云、游戏程序、键位、设置和存档。首次安装完成后，从游戏目录双击 HP2-UpdateAndPlay.exe。程序检查仪表更新并校验 SHA-256，再通过 Play-HP2-ShiftLight.cmd 启动。已安装体积云时沿用 Play-Volumetric-Clouds.cmd，否则运行游戏根目录的 speed.exe。
-
-离线安装请保留下载包中的 Packages 文件夹。双击「仅更新.cmd」只安装或更新仪表。游戏和仪表正在运行时会暂缓更新，请先正常退出后再启动本程序。
-
-运行记录在游戏目录的 HP2-ModUpdates\last-run.log。
