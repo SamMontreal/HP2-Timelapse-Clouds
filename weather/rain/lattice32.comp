@@ -1,0 +1,29 @@
+#version 450
+layout(local_size_x=16,local_size_y=16) in;
+layout(set=0,binding=0,rgba32f) writeonly uniform image2D table;
+layout(push_constant) uniform Cache { ivec4 origin[4]; } u;
+void main(){
+    ivec2 loc=ivec2(gl_GlobalInvocationID.xy);
+    int k;ivec2 mask,p;
+    if(loc.x<256){
+        k=6;mask=ivec2(127,2047);p=ivec2(loc.x&127,loc.y+((loc.x&128)<<3));
+    }else if(loc.x<320){
+        k=5;mask=ivec2(63,1023);p=loc-ivec2(256,0);
+    }else if(loc.y<512){
+        k=4;mask=ivec2(255,511);p=loc-ivec2(320,0);
+    }else if(loc.x<448){
+        k=3;mask=ivec2(127,511);p=loc-ivec2(320,512);
+    }else if(loc.x<512 && loc.y<640){
+        k=2;mask=ivec2(63,127);p=loc-ivec2(448,512);
+    }else if(loc.x>=512 && loc.y<576){
+        k=(loc.x-512)>>5;mask=ivec2(31,63);p=loc&mask;
+    }else return;
+    ivec2 a=(k&1)==0?u.origin[k>>1].xy:u.origin[k>>1].zw;
+    ivec2 q=a+((p-a)&mask);
+    if(k>=5)q.x-=int(float(q.y)*.6);
+    vec2 i=vec2(q);
+    float d=fma(i.x,.1031,i.y*.11369);
+    vec4 h=fract(d+vec4(0.,.1031,.11369,.21679));
+    h*=h+19.19;h=h*(h+1.7);
+    imageStore(table,u.origin[3].zw+loc,h);
+}

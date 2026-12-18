@@ -1,3 +1,6 @@
+#ifdef NDEBUG
+#undef NDEBUG
+#endif
 #include "veil.hpp"
 #include <cassert>
 #include <cstdio>

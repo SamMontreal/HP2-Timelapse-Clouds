@@ -1,0 +1,319 @@
+#version 450
+// Eulerian fine mist, in a moving per-vehicle domain.  Coordinates are
+// metres divided by size, velocities in m/s. No view-space history.
+layout(local_size_x=8,local_size_y=4,local_size_z=4) in;
+layout(constant_id=0) const int job=0;
+layout(binding=0) uniform sampler3D boundaryMap;
+layout(binding=1) uniform sampler3D lastState;
+layout(binding=2) uniform sampler3D velocityMap;
+layout(binding=3,rgba16f) uniform image3D velocity;
+layout(binding=4,rgba16f) uniform image3D pressureA;
+layout(binding=5,rgba16f) uniform image3D pressureB;
+layout(binding=6,rgba16f) uniform writeonly image3D result;
+layout(binding=7) uniform sampler3D lastWind;
+layout(push_constant) uniform Flow {
+    ivec4 id;       // tile, valid history, number of advection segments, pressure parity
+    vec4 speed;     // vehicle velocity in current axes, dt
+    vec4 hull;      // scale, rear, shoulder, nose
+    vec4 x,y,z;     // current axes to prior axes, centre displacement
+    vec4 phase;     // wind travel X Y, optical weight, chassis airborne
+    vec4 detail;    // yaw rate, deck height, roof break, roof half-width
+} f;
+const vec3 span=vec3(7.2,3.6,1.9);
+const ivec3 velSize=ivec3(48,24,20);
+const vec3 ds=span/vec3(velSize);
+const vec3 dv=.15/ds;
+const ivec3 X=ivec3(1,0,0),Y=ivec3(0,1,0),Z=ivec3(0,0,1);
+ivec3 tile(){return ivec3(f.id.x&1,(f.id.x>>1)&1,f.id.x>>2);}
+vec3 uvw(vec3 p) {return p/span+.5;}
+vec3 atlas(vec3 p,vec3 inset){
+    return (clamp(uvw(p),inset,1.-inset)+vec3(tile()))*vec3(.5,.5,.25);
+}
+vec3 oldUV(vec3 p){
+    return atlas(p,vec3(.251)/vec3(velSize));
+}
+vec4 surface(vec2 xy){
+    return textureLod(boundaryMap,vec3(clamp(xy/span.xy+.5,vec2(.006,.011),vec2(.994,.989)),
+                    (float(f.id.x)+.5)/16.),0.);
+}
+mat3 rotation(){return transpose(mat3(f.x.xyz,f.y.xyz,f.z.xyz));}
+vec3 inPrior(vec3 p){return rotation()*p+vec3(f.x.w,f.y.w,f.z.w);}
+bool valid(vec3 p){return f.id.y!=0 && all(lessThan(abs(p),.5*span));}
+vec3 travel(vec3 p,vec3 rel){
+    // Full rigid transformation of the old field. Vprev is an absolute
+    // world velocity in old local axes, not bound to a falling vehicle.
+    return inPrior(p-(rel+f.speed.xyz)*(f.speed.w/f.hull.x));
+}
+float sq(float a){return a*a;}
+vec3 tangent(vec3 u,vec2 dh){
+    vec3 normal=vec3(-dh,1.);
+    return u-normal*(dot(u,normal)/dot(normal,normal));
+}
+ivec3 at(ivec3 c){return clamp(c,ivec3(0),velSize-1)+tile()*velSize;}
+vec3 frameVelocity(vec3 p){
+    return f.detail.x*f.hull.x*vec3(-p.y,p.x-.73,0.);
+}
+void forces(ivec3 q,vec3 p){
+    vec4 wall=surface(p.xy);
+    float gap=p.z-wall.x;
+    vec3 spin=frameVelocity(p);
+    if(gap<0.){
+        imageStore(velocity,at(q),vec4(spin,0.));
+        return;
+    }
+    vec3 ambient=-f.speed.xyz;
+    float ms=length(ambient.xy);
+    float forward=smoothstep(1.,16.,f.speed.x);
+    float tail=f.hull.y-p.x;
+    float behind=smoothstep(-.48,.55,tail)*forward;
+    float along=abs(p.y)/f.hull.z;
+    float nearWall=(1.-smoothstep(.0,.36,gap))*(1.-.58*f.phase.w);
+    vec3 slip=tangent(ambient-spin,wall.yz);
+    slip.z=clamp(slip.z,-.23*ms,.48*ms);
+    slip*=.36+.48*smoothstep(.0,.24,gap);
+    vec3 u=mix(ambient,slip+spin,nearWall);
+    float crest=1.-smoothstep(.0,.45,gap);
+    float shoulder=smoothstep(.4,1.,along);
+    u.y+=sign(p.y)*ms*.12*shoulder*nearWall;
+    // The two side shear layers leave the curved roof edge and roll up.
+    // The location follows the measured shoulder profile and the rear deck.
+    float after=f.detail.z-p.x;
+    float shed=smoothstep(-.25,.8,after)*forward;
+    float alongRoof=smoothstep(-.25,max(.42,f.detail.z-f.hull.y+.34),after);
+    vec3 a=p-vec3(f.phase.xy,0.);
+    float s=sin(1.71*a.x+2.35*a.y-3.84*a.z);
+    float c=cos(1.22*a.x-3.64*a.y+2.93*a.z);
+    float flank=sign(p.y);
+    float side=flank*(.39*p.x-.109*f.phase.x)+3.82*p.z+.7*p.y-.07*f.phase.y;
+    float sway=sin(side*1.83+s*.25);
+    float yaw=clamp(f.speed.y/(4.+ms),-.35,.35);
+    float axis=mix(.92*f.detail.w,.78*f.hull.z,alongRoof);
+    float lip=abs(p.y)-axis-(.106*sway+.046*s)*alongRoof+flank*yaw*after*.50;
+    float height=mix(.085,f.detail.y+.112,alongRoof);
+    float rise=p.z-(height+.068*cos(side*1.6+.38*c)-.043*max(.0,tail));
+    float roll=shed*(1.-.19*f.phase.w);
+    float omega=roll*ms*(.8+.56*alongRoof)/(1.+12.*(sq(lip)+sq(rise)));
+    float zone=(1.-smoothstep(1.,1.55,along))*(1.-smoothstep(.16,.67,abs(rise)));
+    // Wake deficit is strongest low behind the rear face. Allow the
+    // recirculating part of the flow to turn back towards the body.
+    float low=1.-smoothstep(-.16,.22,rise);
+    float base=behind*zone*ms;
+    u.x+=base*(.28+.62*low+.112*sway*low);
+    // Downwash over the deck and upwash where the shear layer curls
+    // outside the shoulders. Preserve the relatively clear central core.
+    u.y-=flank*rise*omega;
+    u.y+=base*.123*flank*low;
+    u.z+=lip*omega+base*(.022+.053*low);
+    float separation=roll*exp2(-sq((abs(lip)-.12)/.27)-sq(rise/.28));
+    u.z+=separation*ms*(.041+.048*sway+.028*c);
+    u.y+=separation*flank*ms*(.031+.041*c);
+
+    float wallLift=exp2(-sq((gap-.115)/.145));
+    float shear=clamp(.41*crest+roll*zone+.21,0.,1.);
+    u+=ms*shear*vec3(.019*c+.018*s,.043*s+.021*c,.034*c-.028*s);
+    u.z+=wallLift*ms*(.041+.022*s+.027*shoulder)*forward;
+    // Curl of a travelling vector potential. The amplitude grows as the
+    // two trailing shear layers leave the panels, below the large rollers.
+    float shift=.89*p.x-.17*f.phase.x-.28*f.phase.y;
+    vec3 q0=vec3(4.31*shift+5.13*p.z,7.61*p.y+1.34*shift,6.7*p.z-3.8*p.y);
+    vec3 wave=cos(q0);
+    vec3 fine=vec3(7.61*wave.y-5.13*wave.x,6.7*wave.z-1.1926*wave.y,
+                   3.8359*wave.x+3.8*wave.z)/7.;
+    u+=fine*ms*behind*zone*.041;
+    vec3 old=travel(p,u);
+    if(valid(old)){
+        vec3 carried=transpose(rotation())*textureLod(lastWind,atlas(old,vec3(.501)/vec3(velSize)),0.).xyz-f.speed.xyz;
+        vec3 d=carried-u;
+        float relax=exp(-f.speed.w*mix(12.,36.,nearWall));
+        float limit=1.8+.24*ms;
+        u+=d*min(1.,limit/max(.01,length(d)))*relax;
+    }
+    // Velocity is relative to the translating vehicle, in body axes.
+    imageStore(velocity,at(q),vec4(clamp(u,-155.,155.),1.));
+}
+vec4 velocityAt(ivec3 q){return imageLoad(velocity,at(q));}
+vec3 wallVelocity(ivec3 q,vec3 centre){
+    vec4 adj=velocityAt(q);
+    return mix(2.*adj.xyz-centre,adj.xyz,adj.w);
+}
+// Restore rotational motion dissipated by semi-Lagrangian transport.
+// Compute angular velocity in metres and seconds, using one-sided
+// differences against walls so a stationary solid never spawns curl.
+vec3 derivative(ivec3 q,ivec3 axis,vec3 c,float stepMetres){
+    vec4 a=velocityAt(q+axis), b=velocityAt(q-axis);
+    return (mix(c,a.xyz,a.w)-mix(c,b.xyz,b.w))/(max(1.,a.w+b.w)*stepMetres);
+}
+void vorticity(ivec3 q){
+    vec4 u=velocityAt(q);
+    vec3 spacing=ds*f.hull.x;
+    vec3 x=derivative(q,X,u.xyz,spacing.x);
+    vec3 y=derivative(q,Y,u.xyz,spacing.y);
+    vec3 z=derivative(q,Z,u.xyz,spacing.z);
+    vec3 w=u.a*vec3(y.z-z.y,z.x-x.z,x.y-y.x);
+    imageStore(pressureB,at(q),vec4(w,length(w)));
+}
+float strength(ivec3 q){return imageLoad(pressureB,at(q)).w;}
+void confine(ivec3 q,vec3 p){
+    vec4 u=velocityAt(q);
+    if(u.w==0.)return;
+    vec3 curl=imageLoad(pressureB,at(q)).xyz;
+    vec3 g=vec3(strength(q+X)-strength(q-X),strength(q+Y)-strength(q-Y),
+                strength(q+Z)-strength(q-Z))*dv;
+    vec3 normal=g*inversesqrt(dot(g,g)+.001);
+    float ms=length(f.speed.xy);
+    float gap=p.z-surface(p.xy).x;
+    float aft=smoothstep(-.45,1.1,f.detail.z-p.x);
+    float gain=(2.8+9.8*aft)*smoothstep(.01,.19,gap);
+    vec3 du=cross(normal,curl)*(.15*f.hull.x)*(1.-exp(-gain*f.speed.w));
+    float limit=.081*ms;
+    u.xyz+=du*min(1.,limit/max(length(du),.01));
+    imageStore(velocity,at(q),u);
+}
+void divergence(ivec3 q){
+    vec4 v=velocityAt(q);
+    if(v.w==0.){imageStore(pressureA,at(q),vec4(0.));return;}
+    vec3 d=vec3(wallVelocity(q+X,v.xyz).x-wallVelocity(q-X,v.xyz).x,
+                wallVelocity(q+Y,v.xyz).y-wallVelocity(q-Y,v.xyz).y,
+                wallVelocity(q+Z,v.xyz).z-wallVelocity(q-Z,v.xyz).z);
+    imageStore(pressureA,at(q),vec4(0.,.5*dot(dv,d),0.,1.));
+}
+vec4 P(ivec3 q){return f.id.w==0?imageLoad(pressureA,at(q)):imageLoad(pressureB,at(q));}
+float neighbour(ivec3 q,float p){
+    if(any(lessThan(q,ivec3(0))) || any(greaterThanEqual(q,velSize)))return 0.;
+    vec4 n=P(q);return mix(p,n.x,n.w);
+}
+void jacobi(ivec3 q){
+    vec4 p=P(q);
+    vec3 sum=vec3(neighbour(q+X,p.x)+neighbour(q-X,p.x),
+                  neighbour(q+Y,p.x)+neighbour(q-Y,p.x),
+                  neighbour(q+Z,p.x)+neighbour(q-Z,p.x));
+    p.x=p.w*(dot(sum,dv*dv)-p.y)/max(1.,2.*dot(dv,dv));
+    if(f.id.w==0)imageStore(pressureB,at(q),p);
+    else imageStore(pressureA,at(q),p);
+}
+void project(ivec3 q,vec3 p){
+    vec4 v=velocityAt(q);
+    if(v.w==0.){imageStore(velocity,at(q),vec4(v.xyz+f.speed.xyz,0.));return;}
+    float h=P(q).x;
+    vec3 diff=vec3(neighbour(q+X,h)-neighbour(q-X,h),
+                   neighbour(q+Y,h)-neighbour(q-Y,h),
+                   neighbour(q+Z,h)-neighbour(q-Z,h));
+    v.xyz-=diff*(.5*dv);
+    vec4 wall=surface(p.xy);
+    float contact=1.-smoothstep(.0,.155,p.z-wall.x);
+    vec3 spin=frameVelocity(p);
+    v.xyz=mix(v.xyz,spin+tangent(v.xyz-spin,wall.yz),contact);
+    // Keep absolute velocity for the next frame in a double-buffered
+    // momentum grid. The fine atlas holds mass and advected coordinates.
+    v.xyz+=f.speed.xyz;
+    imageStore(velocity,at(q),v);
+}
+vec3 wind(vec3 p){
+    vec4 v=textureLod(velocityMap,atlas(p,vec3(.501)/vec3(velSize)),0.);
+    // A trilinear lookup straddling a wall includes stationary cells.
+    // Renormalize the fluid contribution as the lookup approaches paint.
+    vec3 spin=frameVelocity(p);
+    return spin+(v.xyz-f.speed.xyz-spin)/max(.42,mix(1.,v.w,.82));
+}
+float lowDensity(vec3 p){
+    return 1.-smoothstep(f.detail.y-.22,f.detail.y+.09,p.z);
+}
+void transport(ivec3 q,vec3 p){
+    ivec3 outputIndex=tile()*velSize*2+q;
+    vec4 panel=surface(p.xy);
+    float gap=p.z-panel.x;
+    if(gap<-.005 || panel.w<-.001 ||
+       any(equal(q,ivec3(0))) || any(equal(q,2*velSize-1))){
+        imageStore(result,outputIndex,vec4(0.));return;
+    }
+    float ms=length(f.speed.xy);
+    float hi=smoothstep(7.,64.,ms);
+    float feed=0.;
+    // Carry the mass-weighted offset of the source within a moving
+    // coordinate system, not a screen noise sample. The optical pattern
+    // bends through the same RK2 path as the mass. New water dilutes it.
+    vec3 moment=vec3(0.);
+    float adv=.71*(.28+.16*smoothstep(3.,51.,length(f.speed.xyz)));
+    vec3 drift=vec3(-adv*f.speed.x,-.2726*f.speed.y,0.)/f.hull.x;
+
+    float memory=1.;
+    vec3 source=p;
+    float stepTime=f.speed.w/float(f.id.z);
+    float stride=stepTime/f.hull.x;
+    // Trace in the rotating car frame, integrating rain along the entire
+    // swept interval. A fast car crosses many grid cells on a long frame.
+    for(int i=0;i<f.id.z;++i){
+        vec3 u=wind(source)-frameVelocity(source);
+        vec3 mid=source-u*(.5*stride);
+        vec4 h=surface(mid.xy);
+        float d=mid.z-h.x;
+        if(h.w<-.001){memory=0.;break;}
+        // Smaller drops follow the local boundary layer and settle slowly.
+        vec3 middle=wind(mid)-frameVelocity(mid);
+        middle.z-=.31;
+        float skim=1.-smoothstep(.012,.14,d);
+        if(d<0.)mid.z=h.x+.012;
+        middle=mix(middle,tangent(middle,h.yz),skim);
+        float base=.031+.028*hi;
+        float thickness=base+.042*hi*smoothstep(.4,1.,abs(mid.y)/f.hull.z);
+        float mist=exp2(-sq((max(d,.0)-.031)/thickness));
+        float shelter=1.-smoothstep(.0,.08,-d);
+        float wet=max(.0,h.w);
+        float shoulder=smoothstep(.43,.92,abs(mid.y)/f.hull.z);
+        float slope=length(h.yz);
+        float rate=wet*mist*shelter*(.34+.66*hi)*(.80+.26*shoulder+.39*min(slope,1.));
+        float edge=1.-smoothstep(-.1,.38,mid.z-h.x);
+        float emitted=memory*rate*stepTime*(.5+.12*ms);
+        moment+=emitted*(mid-p+drift*((float(i)+.5)*stepTime));
+        feed+=emitted;
+        // Air entrained behind the tail dilutes the mist faster than
+        // the air following paint. Use travel time, not a per-frame fade.
+        float loose=smoothstep(-.14,.57,f.hull.y-mid.x);
+        float entrainment=1.-smoothstep(.08,.86,abs(mid.y)/f.hull.z);
+        float decay=mix(4.1,6.5,edge)+ms*loose*(.155+.31*lowDensity(mid)+.22*entrainment);
+        memory*=exp(-stepTime*decay);
+        source-=middle*stride;
+        vec4 solid=surface(source.xy);
+        if(solid.w<-.001){memory=0.;break;}
+        if(source.z<solid.x){
+            memory*=1.-smoothstep(.012,.135,solid.x-source.z);
+            source.z=solid.x+.013;
+        }
+    }
+    // Correct the frame-centre translation and finite rotation. Yaw was
+    // already integrated above. Pitch and roll are accounted for here.
+    vec3 rotationTravel=frameVelocity(.5*(source+p));
+    vec3 old=inPrior(source-(f.speed.xyz+rotationTravel)*(f.speed.w/f.hull.x));
+    float rho=feed;
+    if(valid(old)){
+        vec4 prior=textureLod(lastState,oldUV(old),0.);
+        float ageLoss=exp(-f.speed.w*6.);
+        moment+=memory*(prior.gba*ageLoss+prior.r*(old-p+drift*f.speed.w));
+        rho+=memory*prior.r;
+    }
+    float softness=smoothstep(-.005,.022,gap);
+    vec3 edge=abs(p/span);
+    float exitFade=1.-smoothstep(.391,.495,max(edge.z,max(edge.x,edge.y)));
+    // No source is tied to the camera. The wake leaves through open faces.
+    float coverage=softness*exitFade;
+    // A fractional presentation sample must not apply a full tick of loss.
+    float fraction=min(1.,f.speed.w*60.);
+    coverage=mix(sqrt(coverage),coverage,fraction);
+    // A limiter keeps a singular streamline at a wall from folding the
+    // detail field across the car. Store premultiplied moments for filtering.
+    const vec3 extent=vec3(1.12,.38,.31);
+    vec3 warp=clamp(moment/max(.00001,rho),-extent,extent);
+    rho=clamp(rho*coverage,0.,.90);
+    imageStore(result,outputIndex,vec4(rho,warp*rho));
+}
+void main(){
+    ivec3 q=ivec3(gl_GlobalInvocationID.xyz);
+    vec3 p=(vec3(q)+.5)*ds*(job==4?.5:1.)-.5*span;
+    if(job==0)forces(q,p);
+    else if(job==1)divergence(q);
+    else if(job==2)jacobi(q);
+    else if(job==3)project(q,p);
+    else if(job==5)vorticity(q);
+    else if(job==6)confine(q,p);
+    else transport(q,p);
+}

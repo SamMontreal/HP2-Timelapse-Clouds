@@ -1,6 +1,6 @@
 # HP2 Timelapse Clouds
 
-> [Current release](README.md) · 1.4.20 is a standalone weather source release. The online updater manages ShiftLight only. The following notes describe the older 0.14 mod. Its installation and build steps do not apply to 0.17.
+> [Current release](README.md) · 1.4.32 is a standalone weather source release. The online updater manages ShiftLight only. The following notes describe the older 0.14 mod. Its installation and build steps do not apply to 0.17.
 
 Regional volumetric clouds for ZloiKILLER's Windows port of the PS2 edition of Need for Speed: Hot Pursuit 2. Clouds run at normal speed by default. Forest overcast (14–16) uses a low blue-grey cloud deck. Rain adds tyre spray from grounded wheels and HP2 puddle materials reflecting a dedicated road-plane view of the trees, cars and sky using MW’s wetroad projection. Set HP2_FOREST_RAIN=0 before launch to disable the rain. Clear daytime tracks feature cumulus with shaded bases and bright sun-facing edges. On the Mediterranean sunset tracks, distinct cumulus banks catch peach light above a shaded base. Ten regional profiles control cloud distribution and lighting. The sun and its halo dim as dense clouds cross them.
 
