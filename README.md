@@ -1,21 +1,39 @@
-# HP2 Timelapse Clouds
+# Vehicle weather 1.4.32 · 独立天气模块
 
-[下载独立天气源码 1.4.32 / Weather ZIP](https://github.com/SamMontreal/HP2-Timelapse-Clouds/archive/refs/heads/weather-v1.4.32.zip) · [接入与测试 / Build guide](weather/README.md) · [换挡仪表 1.8.8 / ShiftLight](https://github.com/SamMontreal/HP2-ShiftLight) · [下载仪表更新器 / HUD updater](https://github.com/SamMontreal/HP2-Timelapse-Clouds/archive/refs/heads/auto-update.zip)
+## 从这里开始
 
-## 中文
+[车辆雨水](rain/README.md)包含车身与玻璃碰撞、液滴汇流、雨刮推水、轮拱积水和体积雾。模拟用单独的三角面区分尾翼和下层车身。车辆进隧道时停止接收新雨，已有水膜会逐渐流走。多车可并行更新。体积云和[雨声](audio/README.md)也保留在包内。
 
-**天气 1.4.32** 加入车身和玻璃上的液滴汇流、雨刮积水与释放、轮拱内的水雾，以及随车速和气流运动的体积雾。进隧道后停止接收新雨，车身残水逐渐排走。多车可并行计算，可选的全精度噪声缓存用于减少重复计算。包内保留体积云着色器和[随车速变化的雨声](weather/audio/README.md)。
+可以用下面的命令直接运行离线测试。示例车由简单几何形状生成。实际显示需要自行接入车辆网格、轮胎接地、雨刮运动、遮雨查询和渲染管线。本包不含游戏程序、移植版代码、原作素材或存档，直接放入游戏目录不会生效。
 
-这是供开发者接入的 C++17 和 Vulkan 着色器源码。查看[编译与接入说明](weather/README.md)。解压到游戏目录不会自动启用天气效果。此下载不含游戏数据、原车模型或修改后的 0.17 程序。
+## Build and test
 
-**更新器 1.0.1 只安装和更新换挡仪表，保留已有的体积云和存档。** 旧版用户首次请从新解压的文件夹运行 HP2-UpdateAndPlay.exe，选择已有 speed.exe 和 data 的游戏目录。之后可运行游戏目录中的同名程序。若已安装体积云，仍可从原入口启动。
+From this directory use CMake 3.16 or later and a C++17 compiler. Install `glslangValidator` or `glslang` on PATH to build all ten shaders for Vulkan 1.1. Without it the CPU tests and audio demo still run.
 
-## English
+```sh
+cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
+cmake --build build --config Release
+cd build
+ctest -C Release --output-on-failure
+```
 
-**Weather 1.4.32** models water running over bodywork and glass, wiper pooling and release, wet wheel arches and advected mist. Shelter stops new rain while existing water drains. The module supports parallel vehicle updates and an optional full-precision noise cache. The ZIP also contains the cloud shaders and [speed-sensitive rain audio](weather/audio/README.md).
+- `rain_check` and `rain_scalar_check` run the same synthetic drive, including a wing over a deck, stationary rain, acceleration to 300 km/h, a jump, a tunnel, wiper pooling, wheel wells and two concurrent vehicles. The default build uses SIMD on x86-64. The second build forces the scalar path.
+- `veil_check` tests the legacy effect. `audio_demo` writes a 17-second WAV in the build directory using the supplied CC0 banks.
 
-The [source package](weather/README.md) requires a C++17 host with a compatible renderer and audio integration. Copying it into a game directory will not activate the effects. It includes no modified 0.17 runtime, retail models or game data.
+These checks run without game files. They test simulation and draw planning on the CPU. Shader compilation does not measure frame rate or validate a host renderer.
 
-The [public updater](updater/README.md) installs ShiftLight only and leaves existing cloud installations intact. When upgrading from 1.0.0, first run HP2-UpdateAndPlay.exe from the newly extracted bundle. Choose the directory containing your existing speed.exe and data folder.
+## Modules
 
-[中文历史版本说明](README.zh-CN.md) · [Earlier cloud releases](README.en.md)
+- [Vehicle water and mist](rain/README.md) covers geometry inputs, draw ranges, volume history, depth and optional full-precision noise caching. Start with [the procedural example](rain/example.hpp) or [the complete test](rain/verify.cpp).
+- [Cloud shaders](clouds/) take host-supplied regional coverage, periodic noise, sun columns and scene inputs. They share a cloud clock and panorama mapping.
+- [Rain mixer and sample credits](audio/README.md) describes the existing 1.4.20 audio module. The demo includes a parked car, acceleration, a tunnel and a second stop.
+
+## Legacy veil (1.4.20)
+
+This alternative remains available to existing integrations. Use only one mist renderer per vehicle to avoid drawing the water twice.
+
+Fill the exterior grid in `veil.hpp` once for each body model. Use a right-handed frame with X forward and Z up. Store the highest exposed glass or body point in each cell, then call `measure()`. The samples use metres. Clear the destination vector once per frame and call `append` for each visible vehicle. Pass a rigid column-major transform, world velocity in metres per second, elapsed seconds, squared camera distance, a primary-view flag and a stable vehicle seed. Supply a shelter query in world coordinates. See `verify.cpp` for an example.
+
+The veil travels according to distance. The blend rises from 5 to 54 m/s. It follows the shoulders and rear deck and separates at the trailing edge. The primary body uses at most 126 kernels. Each nearby vehicle uses up to 45. The small impact particles can use `outside()` to stay above the cached hull.
+
+After compositing the glass, replay visible pane geometry into reversed depth with colour writes disabled. Draw the rain using that depth. Keep lens distortion in a separate pass. Subtract the camera origin from each veil position, negate alpha for the second vertex attribute and draw six vertices per instance with premultiplied blending. Use the same viewport origin and dimensions as the single-sample depth texture.
